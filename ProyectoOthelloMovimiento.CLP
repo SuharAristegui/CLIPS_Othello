@@ -2,7 +2,7 @@
 (deftemplate casilla
   (slot fila (type INTEGER))
   (slot columna (type INTEGER))
-  (slot color(type SYMBOL) (allowed-symbols v b n)(default v))) "v=vacio b=blanco n=negro" 
+  (slot color(type SYMBOL) (allowed-symbols v b n)(default v))) ;"v=vacio b=blanco n=negro" 
 
 (deftemplate game-state
   (slot jugador-actual (type SYMBOL) (allowed-symbols b n))
@@ -64,50 +64,64 @@
 )
 )
 
+;FUNCION PARA VALIDACION DE MOVIMIENTOS
+
+(deffunction es-valido-movimiento (?fila ?columna ?df ?dc ?rival)
+  (while (and (>= ?fila 1) (<= ?fila 8) (>= ?columna 1) (<= ?columna 8))
+    (bind ?casillas (find-all-facts ((?c casilla)) (and (eq ?c:fila ?fila) (eq ?c:columna ?columna))))
+    (bind ?casilla (nth$ 1 ?casillas))
+    (bind ?color (fact-slot-value ?casilla color))
+    (if (eq ?color v) then
+      (return FALSE)
+    )
+    (if (neq ?color ?rival) then
+      (return TRUE)
+    )
+    (bind ?fila (+ ?fila ?df))
+    (bind ?columna (+ ?columna ?dc))
+  )
+  (return FALSE)
+)
 
 ;FUNCION cambiar-fichas-direcciones
 
 (deffunction cambiar-fichas-direcciones (?f ?c ?jugador)
-  ;"Voltea todas las fichas rivales en todas direcciones válidas"
+  (bind ?total 0)
   (bind ?rival (if (eq ?jugador n) then b else n))
-  (bind ?volteadas 0)
-  (do-for-all-facts ((?dir direccion)) TRUE
-    (bind ?df ?dir:dir-fila)
-    (bind ?dc ?dir:dir-columna)
-    (bind ?f-act (+ ?f ?df))
-    (bind ?c-act (+ ?c ?dc))
-    (bind ?en-linea FALSE)
-    (bind ?lista-fichas-a-voltear (create$))
 
-    ;; Primero verificar si la dirección es válida
-    (while (and (>= ?f-act 1) (<= ?f-act 8) (>= ?c-act 1) (<= ?c-act 8))
-      (bind ?cas (nth$ 1 (find-all-facts ((?ca casilla)) 
-                         (and (eq ?ca:fila ?f-act) (eq ?ca:columna ?c-act))))
-      (bind ?color ?cas:color)
+  (foreach ?dir (find-all-facts ((?d direccion)) TRUE)
+    (bind ?df (fact-slot-value ?dir dir-fila))
+    (bind ?dc (fact-slot-value ?dir dir-col))
+    (bind ?nf (+ ?f ?df))
+    (bind ?nc (+ ?c ?dc))
+    (bind ?fichas-a-voltear (create$))
+
+    (while (and (>= ?nf 1) (<= ?nf 8) (>= ?nc 1) (<= ?nc 8))
+      (bind ?casillas (find-all-facts ((?cas casilla)) (and (eq ?cas:fila ?nf) (eq ?cas:columna ?nc)))) 
+      (bind ?casilla (nth$ 1 ?casillas))
+      (bind ?color (fact-slot-value ?casilla color))
+
+      (if (eq ?color v) then
+        (bind ?fichas-a-voltear (create$)) 
+        (break)
+      )
 
       (if (eq ?color ?jugador) then
-        (if ?en-linea then
-          ;; Voltear todas las fichas acumuladas
-          (loop-for-count (?i 1 (length$ ?fichas-a-voltear) 2)
-            (bind ?fv (nth$ ?i ?fichas-a-voltear))
-            (bind ?cv (nth$ (+ ?i 1) ?fichas-a-voltear))
-            (bind ?cas-voltear (nth$ 1 (find-all-facts ((?cv casilla))
-                                   (and (eq ?cv:fila ?fv) (eq ?cv:columna ?cv))))
-            (modify ?cas-voltear (color ?jugador))
-            (bind ?volteadas (+ ?volteadas 1)))
-        (break))
-      else if (eq ?color ?rival) then
-        (bind ?en-linea TRUE)
-        (bind ?fichas-a-voltear (append$ ?fichas-a-voltear (create$ ?f-act ?c-act)))
-      else
-        (break))
+        (foreach ?cas ?fichas-a-voltear
+          (modify ?cas (color ?jugador)) 
+          (bind ?total (+ ?total 1))
+        )
+        (break)
+      )
+      
+      (bind ?fichas-a-voltear (create$ ?fichas-a-voltear (create$ ?nf ?nc)))
 
-      (bind ?f-act (+ ?f-act ?df))
-      (bind ?c-act (+ ?c-act ?dc))))
-
-  (return ?volteadas)) 
-))
-
+      (bind ?nf (+ ?nf ?df))
+      (bind ?nc (+ ?nc ?dc))
+    )
+  )
+  (return ?total)
+)
 
 
 ;REGLAS DE INICIALIZACIÓN
@@ -188,24 +202,6 @@
 ;-Si en alguna direccion encontramos una ficha del color contrario al color del turno actual, seguido de otra de su mismo color seguimos en esa direccion
 ;-Si en esa misma direccion se encuentra una ficha del color del turno actual, el movimiento sera un movimiento valido, y se borra de movimiento potencial(pasa a ser uno valido)
 ;-En caso de encontrar vacio, o no poder seguir con la busqueda(pared) el movimiento potencial no sera valido, y no se guardara como tal.
-
-
-(deffunction es-valido-movimiento (?fila ?columna ?df ?dc ?rival)
-  (while (and (>= ?fila 1) (<= ?fila 8) (>= ?columna 1) (<= ?columna 8))
-    (bind ?casillas (find-all-facts ((?c casilla)) (and (eq ?c:fila ?fila) (eq ?c:columna ?columna))))
-    (bind ?casilla (nth$ 1 ?casillas))
-    (bind ?color (fact-slot-value ?casilla color))
-    (if (eq ?color v) then
-      (return FALSE)
-    )
-    (if (neq ?color ?rival) then
-      (return TRUE)
-    )
-    (bind ?fila (+ ?fila ?df))
-    (bind ?columna (+ ?columna ?dc))
-  )
-  (return FALSE)
-)
 
 
 (defrule movimientos-validos-b
@@ -325,9 +321,7 @@
     (modify ?estado (num-blancas (+ ?blancas ?volteadas 1))(num-negras (- ?negras ?volteadas))))
   (modify ?estado (jugador-actual (if (eq ?jugador n) then b
                                        else n)))
-  (do-for-all-facts 
-    ((?mv<-movimiento-valido))
-    (retract ?mv))
+  (do-for-all-facts  ((?mv movimiento-valido)) TRUE (retract ?mv))
   (retract ?turno)
    (mostrarTablero))
 
