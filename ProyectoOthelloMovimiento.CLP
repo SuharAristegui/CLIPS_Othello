@@ -85,42 +85,44 @@
 
 ;FUNCION cambiar-fichas-direcciones
 
-(deffunction cambiar-fichas-direcciones (?f ?c ?jugador)
+(deffunction cambiar-fichas-direcciones (?f ?c ?color)
   (bind ?total 0)
-  (bind ?rival (if (eq ?jugador n) then b else n))
-
-  (foreach ?dir (find-all-facts ((?d direccion)) TRUE)
+  (bind ?rival (if (eq ?color n) then b else n))
+  
+  (do-for-all-facts ((?dir direccion)) TRUE
     (bind ?df (fact-slot-value ?dir dir-fila))
     (bind ?dc (fact-slot-value ?dir dir-col))
-    (bind ?nf (+ ?f ?df))
-    (bind ?nc (+ ?c ?dc))
-    (bind ?fichas-a-voltear (create$))
-
-    (while (and (>= ?nf 1) (<= ?nf 8) (>= ?nc 1) (<= ?nc 8))
-      (bind ?casillas (find-all-facts ((?cas casilla)) (and (eq ?cas:fila ?nf) (eq ?cas:columna ?nc)))) 
+    
+    (bind ?fila (+ ?f ?df))
+    (bind ?columna (+ ?c ?dc))
+    (bind ?fichas-para-voltear (create$)) ; Lista de posiciones a voltear en esta dirección
+    
+    (while (and (>= ?fila 1) (<= ?fila 8) (>= ?columna 1) (<= ?columna 8))
+      (bind ?casillas (find-all-facts ((?c casilla))(and (eq ?c:fila ?fila) (eq ?c:columna ?columna))))
       (bind ?casilla (nth$ 1 ?casillas))
-      (bind ?color (fact-slot-value ?casilla color))
-
-      (if (eq ?color v) then
-        (bind ?fichas-a-voltear (create$)) 
-        (break)
-      )
-
-      (if (eq ?color ?jugador) then
-        (foreach ?cas ?fichas-a-voltear
-          (modify ?cas (color ?jugador)) 
-          (bind ?total (+ ?total 1))
-        )
-        (break)
-      )
+      (bind ?casilla-color (fact-slot-value ?casilla color))
       
-      (bind ?fichas-a-voltear (create$ ?fichas-a-voltear (create$ ?nf ?nc)))
-
-      (bind ?nf (+ ?nf ?df))
-      (bind ?nc (+ ?nc ?dc))
+      (if (eq ?casilla-color ?rival) then
+        (bind ?fichas-para-voltear (create$ ?fichas-para-voltear (create$ ?fila ?columna)))
+        (bind ?fila (+ ?fila ?df))
+        (bind ?columna (+ ?columna ?dc))
+      else
+        (if (eq ?casilla-color ?color) then
+          ; Voltear todas las acumuladas
+          (foreach ?pos ?fichas-para-voltear
+            (bind ?fila-v (nth$ 1 ?pos))
+            (bind ?col-v (nth$ 2 ?pos))
+            (bind ?casillas-v  (find-all-facts ((?c casilla))(and (eq ?c:fila ?fila-v) (eq ?c:columna ?col-v)))))
+	    (bind ?casilla-v (nth$ 1 ?casillas-v))
+            (modify ?casilla-v (color ?color))
+            (bind ?total (+ ?total 1))
+          )
+        )
+        (return) ; Salir del while
+      )
     )
   )
-  (return ?total)
+  (return ?total) ; Total de fichas volteadas
 )
 
 
@@ -316,11 +318,9 @@
   
   (bind ?volteadas (cambiar-fichas-direcciones ?f ?c ?jugador))
   (if (eq ?jugador n) then
-    (modify ?estado (num-negras (+ ?negras ?volteadas 1))(num-blancas (- ?blancas ?volteadas)))
+    (modify ?estado (jugador-actual (if (eq ?jugador n) then b else n))(num-negras (+ ?negras ?volteadas 1))(num-blancas (- ?blancas ?volteadas)))
   else
-    (modify ?estado (num-blancas (+ ?blancas ?volteadas 1))(num-negras (- ?negras ?volteadas))))
-  (modify ?estado (jugador-actual (if (eq ?jugador n) then b
-                                       else n)))
+    (modify ?estado (jugador-actual (if (eq ?jugador n) then b else n))(num-blancas (+ ?blancas ?volteadas 1))(num-negras (- ?negras ?volteadas))))
   (do-for-all-facts  ((?mv movimiento-valido)) TRUE (retract ?mv))
   (retract ?turno)
    (mostrarTablero))
@@ -328,6 +328,17 @@
 
 
 ;INTERFAZ DE USUARIO(SOLICITUD DE MOVIMIENTOS)
+
+(defrule IA
+ (declare (salience 51))
+ ?gs <- (game-state (jugador-actual ?jugador) (game-over no))
+ (not (turno-actual))
+ (IA (color ?jugador))
+ (movimiento-valido (fila ?f) (columna ?c) (jugador ?jugador))
+ =>
+ (assert (turno-actual (fila ?f) (columna ?c) (jugador ?jugador)))
+)
+
 
 
 (defrule solicitar-movimiento
@@ -337,8 +348,9 @@
   (not (IA (color ?jugador)))
   =>
   (printout t "Turno de " (if (eq ?jugador n) then "Negras" else "Blancas"))
-  (printout t ". Ingrese fila y columna (ej. 3 4): ")
+  (printout t ". Ingrese fila (ej. 3): ")
   (bind ?f (read))
+  (printout t ". Ingrese columna (ej. 4): ")
   (bind ?c (read))
   (assert (turno-actual (fila ?f) (columna ?c) (jugador ?jugador))))
 
