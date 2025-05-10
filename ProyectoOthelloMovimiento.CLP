@@ -89,41 +89,45 @@
   (bind ?total 0)
   (bind ?rival (if (eq ?color n) then b else n))
   
-  (do-for-all-facts ((?dir direccion)) TRUE
+  (do-for-all-facts ((?dir direccion))
+    TRUE
     (bind ?df (fact-slot-value ?dir dir-fila))
     (bind ?dc (fact-slot-value ?dir dir-col))
     
     (bind ?fila (+ ?f ?df))
     (bind ?columna (+ ?c ?dc))
-    (bind ?fichas-para-voltear (create$)) ; Lista de posiciones a voltear en esta dirección
+    (bind ?fichas-para-voltear (create$))
     
     (while (and (>= ?fila 1) (<= ?fila 8) (>= ?columna 1) (<= ?columna 8))
-      (bind ?casillas (find-all-facts ((?c casilla))(and (eq ?c:fila ?fila) (eq ?c:columna ?columna))))
-      (bind ?casilla (nth$ 1 ?casillas))
+      (bind ?casilla (nth$ 1 (find-all-facts ((?c casilla)) 
+                         (and (eq ?c:fila ?fila) (eq ?c:columna ?columna)))))
       (bind ?casilla-color (fact-slot-value ?casilla color))
       
       (if (eq ?casilla-color ?rival) then
-        (bind ?fichas-para-voltear (create$ ?fichas-para-voltear (create$ ?fila ?columna)))
+        (bind ?fichas-para-voltear (create$ ?fichas-para-voltear ?fila ?columna))
         (bind ?fila (+ ?fila ?df))
         (bind ?columna (+ ?columna ?dc))
       else
         (if (eq ?casilla-color ?color) then
           ; Voltear todas las acumuladas
-          (foreach ?pos ?fichas-para-voltear
-            (bind ?fila-v (nth$ 1 ?pos))
-            (bind ?col-v (nth$ 2 ?pos))
-            (bind ?casillas-v  (find-all-facts ((?c casilla))(and (eq ?c:fila ?fila-v) (eq ?c:columna ?col-v)))))
-	    (bind ?casilla-v (nth$ 1 ?casillas-v))
+          (bind ?i 1)
+          (while (<= ?i (length$ ?fichas-para-voltear))
+            (bind ?fila-v (nth$ ?i ?fichas-para-voltear))
+            (bind ?col-v (nth$ (+ ?i 1) ?fichas-para-voltear))
+            (bind ?casilla-v (nth$ 1 (find-all-facts ((?c casilla))
+                                (and (eq ?c:fila ?fila-v) (eq ?c:columna ?col-v)))))
             (modify ?casilla-v (color ?color))
             (bind ?total (+ ?total 1))
+            (bind ?i (+ ?i 2))
           )
         )
-        (return) ; Salir del while
+        (break)
       )
     )
   )
-  (return ?total) ; Total de fichas volteadas
+  (return ?total)
 )
+
 
 
 ;REGLAS DE INICIALIZACIÓN
@@ -244,7 +248,7 @@
 ;REGLAS PARA EL FIN DE JUEGO
 
 (defrule si-no-hay-movimientos-validos
-    (declare (salience 40))
+    (declare (salience 60))
     (not (movimiento-valido (fila ?)(columna ?)(jugador ?)))
     (not (turno-saltado))
     ?estado<-(game-state (jugador-actual ?col))
@@ -258,7 +262,7 @@
   )
 
   (defrule si-no-hay-mov-val-2
-    (declare (salience 35))
+    (declare (salience 59))
     ?t<-(turno-saltado)
     (not (movimiento-valido))
     ?estado<-(game-state (num-negras ?neg)(num-blancas ?bla)(game-over no))
@@ -277,7 +281,7 @@
   )
 
   (defrule hemos-saltado-turno
-    (declare (salience 88))
+    (declare (salience 59))
     (movimiento-valido)
     ?t<-(turno-saltado)
     =>
@@ -317,6 +321,9 @@
   (modify ?casilla (color ?jugador))
   
   (bind ?volteadas (cambiar-fichas-direcciones ?f ?c ?jugador))
+  (if (not (integerp ?volteadas)) then
+    (bind ?volteadas 0)  ; Forzar a 0 si no es un número
+  )
   (if (eq ?jugador n) then
     (modify ?estado (jugador-actual (if (eq ?jugador n) then b else n))(num-negras (+ ?negras ?volteadas 1))(num-blancas (- ?blancas ?volteadas)))
   else
