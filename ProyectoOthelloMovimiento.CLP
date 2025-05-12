@@ -128,6 +128,131 @@
   (return ?total)
 )
 
+(deffunction oponente (?jugador)
+  (if (eq ?jugador blancas) then
+    (return negras)
+  else
+    (return blancas)
+  )
+)
+
+(deffunction valor-posicion (?fila ?columna)
+  (if (or (< ?fila 1) (> ?fila 8) (< ?columna 1) (> ?columna 8)) then
+    (return 0)
+  )
+
+  (bind ?tabla (create$ 
+    (create$ 100 -30 6 2 2 6 -30 100)
+    (create$ -30 -50 0 0 0 0 -50 -30)
+    (create$ 6 0 0 0 0 0 0 6)
+    (create$ 2 0 0 0 0 0 0 2)
+    (create$ 2 0 0 0 0 0 0 2)
+    (create$ 6 0 0 0 0 0 0 6)
+    (create$ -30 -50 0 0 0 0 -50 -30)
+    (create$ 100 -30 6 2 2 6 -30 100)
+  ))
+
+  (return (nth$ ?columna (nth$ ?fila ?tabla)))
+)
+
+(deffunction evaluar-tablero (?jugador)
+  (bind ?total 0)
+
+  (do-for-all-facts ((?c casilla)) TRUE
+    (bind ?fila (fact-slot-value ?c fila))
+    (bind ?columna (fact-slot-value ?c columna))
+    (bind ?j (fact-slot-value ?c color))
+
+    (if (eq ?j ?jugador) then
+      (bind ?total (+ ?total (valor-posicion ?fila ?columna)))
+    )
+    (if (and (neq ?j ?jugador) (neq ?j vacia)) then
+      (bind ?total (- ?total (valor-posicion ?fila ?columna)))
+    )
+  )
+  (return ?total)
+)
+
+(deffunction alpha-beta (?jugador ?profundidad ?alpha ?beta)
+  (if (<= ?profundidad 0) then
+    (return (evaluar-tablero ?jugador)))
+  
+
+  (bind ?mejor -10000)
+
+
+  (do-for-all-facts ((?m movimiento-valido)) TRUE
+    (bind ?fila (fact-slot-value ?m fila))
+    (bind ?columna (fact-slot-value ?m columna))
+
+    ; Guardamos estado actual 
+    (duplicate-facts start)
+
+    ; Aplicamos el movimiento
+    (assert (realizar-movimiento ?fila ?columna ?jugador))
+
+    ; Evaluamos hijo con el rival
+    (bind ?valor (- (alpha-beta (oponente ?jugador) (- ?profundidad 1) (- ?beta) (- ?alpha))))
+
+    ; Restauramos estado
+    (restore-facts start)
+
+    (if (> ?valor ?mejor) then
+      (bind ?mejor ?valor)
+    )
+
+    (if (> ?mejor ?alpha) then
+      (bind ?alpha ?mejor)
+    )
+
+    (if (>= ?alpha ?beta) then
+      (return ?alpha)
+    )
+  )
+
+  (return ?mejor)
+)
+(deffunction mejor-movimiento (?jugador)
+  (bind ?mejor nil)
+  (bind ?mejor-valor -10000)
+
+  (do-for-all-facts ((?m movimiento-valido)) TRUE
+    (bind ?fila (fact-slot-value ?m fila))
+    (bind ?columna (fact-slot-value ?m columna))
+
+    ; Guardamos estado actual
+    (duplicate-facts start)
+
+    ; Aplicamos movimiento
+    (assert (realizar-movimiento ?fila ?columna ?jugador))
+
+    ; Evalúa hijo
+    (bind ?valor (- (alpha-beta (oponente ?jugador) 3 -10000 10000)))
+
+    ; Restauramos estado
+    (restore-facts start)
+
+    (if (> ?valor ?mejor-valor) then
+      (bind ?mejor (create$ ?fila ?columna))
+      (bind ?mejor-valor ?valor)
+    )
+  )
+
+  (return ?mejor)
+)
+(defrule Mov-IA
+(declare (salience 51))
+ ?gs <- (game-state (jugador-actual ?jugador) )
+ (not (turno-actual))
+ (IA (color ?jugador)(profundidad ?p))
+ =>
+ ;Una vez sabemos que es el turno de la IA y que profundidad tiene, hay que llamarla.
+ (bind ?mejor (create$ (mejor-movimiento ?jugador)))
+ (bind ?f (nth$ 1 ?mejor))
+ (bind ?c (nth$ 2 ?mejor))
+ (assert (turno-actual (fila ?f) (columna ?c) (jugador ?jugador)))
+)
+
 
 
 ;REGLAS DE INICIALIZACIÓN
@@ -270,11 +395,11 @@
     (retract ?t)
     (modify ?estado (game-over si))
     (if (= ?neg ?bla) then
-      (printout t "El juego se ha acabado, EMPATE.")
+      (printout t "El juego se ha acabado, EMPATE." crlf)
     else (if (> ?neg ?bla) then
-      (printout t "El juego se ha acabado, ganan las NEGRAS.")
+      (printout t "El juego se ha acabado, ganan las NEGRAS." crlf)
     else
-      (printout t "El juego se ha acabado, ganan las BLANCAS.")
+      (printout t "El juego se ha acabado, ganan las BLANCAS." crlf)
     )
     (halt)
     )
