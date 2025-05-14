@@ -35,55 +35,8 @@
 
 
 
-;FUNCION PARA VER EL TABLERO
 
- (deffunction mostrarTablero ()
-  (printout t " ")
-  (loop-for-count (?a 1 8)
-   (printout t "  " ?a " "))
-   (printout t crlf)
-   (printout t " ")
-   (loop-for-count (?b 1 8)
-   (printout t " ___"))
-   (printout t crlf)
-  (loop-for-count (?f 1 8)
-    (printout t ?f)
-    (loop-for-count (?c 1 8)
-    (printout t "|")
- 
-      (bind ?casillas (find-all-facts ((?cas casilla)) (and (eq ?cas:fila ?f) (eq ?cas:columna ?c))))
-      (bind ?casilla (nth$ 1 ?casillas))
-      (bind ?color (fact-slot-value ?casilla color))
-      (printout t (if (eq ?color n) then "_N_" 
-         	   else (if (eq ?color b) then "_B_" 
-         	   else "___"))     
-    
-  )
-)
-(printout t "|" crlf)
-)
-)
 
-;FUNCION PARA VALIDACION DE MOVIMIENTOS
-
-(deffunction es-valido-movimiento (?fila ?columna ?df ?dc ?rival)
-  (while (and (>= ?fila 1) (<= ?fila 8) (>= ?columna 1) (<= ?columna 8))
-    (bind ?casillas (find-all-facts ((?c casilla)) (and (eq ?c:fila ?fila) (eq ?c:columna ?columna))))
-    (bind ?casilla (nth$ 1 ?casillas))
-    (bind ?color (fact-slot-value ?casilla color))
-    (if (eq ?color v) then
-      (return FALSE)
-    )
-    (if (neq ?color ?rival) then
-      (return TRUE)
-    )
-    (bind ?fila (+ ?fila ?df))
-    (bind ?columna (+ ?columna ?dc))
-  )
-  (return FALSE)
-)
-
-;FUNCION cambiar-fichas-direcciones
 
 (deffunction cambiar-fichas-direcciones (?f ?c ?color)
   (bind ?total 0)
@@ -128,38 +81,130 @@
   (return ?total)
 )
 
-(deffunction oponente (?jugador)
-  (if (eq ?jugador b) then
-    (return n)
-  else
-    (return b)
+
+;FUNCION PARA VALIDACION DE MOVIMIENTOS
+
+(deffunction es-valido-movimiento (?fila ?columna ?df ?dc ?rival)
+  (while (and (>= ?fila 1) (<= ?fila 8) (>= ?columna 1) (<= ?columna 8))
+    (bind ?casillas (find-all-facts ((?c casilla)) (and (eq ?c:fila ?fila) (eq ?c:columna ?columna))))
+    (bind ?casilla (nth$ 1 ?casillas))
+    (bind ?color (fact-slot-value ?casilla color))
+    (if (eq ?color v) then
+      (return FALSE)
+    )
+    (if (neq ?color ?rival) then
+      (return TRUE)
+    )
+    (bind ?fila (+ ?fila ?df))
+    (bind ?columna (+ ?columna ?dc))
   )
+  (return FALSE)
 )
 
-(deffunction valor-posicion (?fila ?columna)
-  (if (or (< ?fila 1) (> ?fila 8) (< ?columna 1) (> ?columna 8)) then
-    (return 0)
+
+
+
+
+
+(deffunction es-esquina (?f ?c)
+  (return (or (and (= ?f 1) (= ?c 1))
+              (and (= ?f 1) (= ?c 8))
+              (and (= ?f 8) (= ?c 1))
+              (and (= ?f 8) (= ?c 8)))))
+
+(deffunction mejor-valor-max (?actual ?nuevo)
+  (if (or (eq ?actual nil) (< ?actual ?nuevo)) then ?nuevo else ?actual))
+
+(deffunction mejor-valor-min (?actual ?nuevo)
+  (if (or (eq ?actual nil) (> ?actual ?nuevo)) then ?nuevo else ?actual))
+
+(deffunction actualizar-alpha (?actual-alpha ?nuevo)
+  (if (> ?nuevo ?actual-alpha) then ?nuevo else ?actual-alpha))
+
+(deffunction actualizar-beta (?actual-beta ?nuevo)
+  (if (< ?nuevo ?actual-beta) then ?nuevo else ?actual-beta))
+
+(deffunction poda-alpha-beta (?alpha ?beta)
+  (if (>= ?alpha ?beta) then TRUE else FALSE))
+
+
+;;; =============================================
+;;; Templates adicionales para el algoritmo Minimax
+;;; =============================================
+
+(deftemplate nodo
+  (slot fila (type INTEGER))
+  (slot columna (type INTEGER))
+  (slot padre-fila (type INTEGER) (default -1))
+  (slot padre-columna (type INTEGER) (default -1))
+  (slot valor (type INTEGER) (default -9999))
+  (slot profundidad(type INTEGER)(default 0))
   )
 
-  (bind ?tabla (create$ 
-    100000 -30 6 2 2 6 -30 1000000
-    -30 -50 0 0 0 0 -50 -30
-    6 0 0 0 0 0 0 6
-    2 0 0 0 0 0 0 2
-    2 0 0 0 0 0 0 2
-    6 0 0 0 0 0 0 6
-    -30 -50 0 0 0 0 -50 -30
-    10000000 -30 6 2 2 6 -30 10000000
-  ))
 
-  (return (nth$ (+ ?columna(* (- ?fila 1) 8)) ?tabla))
-)
+  (deftemplate minimax
+    (slot profundidad (type INTEGER))
+    (slot jugador (type SYMBOL))       ; b o n
+    (slot tipo (type SYMBOL))          ; max o min
+    (slot padre-fila (type INTEGER) (default -1))
+    (slot padre-columna (type INTEGER) (default -1))
+    )
 
-(deffunction copiar-tablero ()
+;;; =============================================
+;;; Función de evaluación para la IA
+;;; =============================================
+
+
+
+(deffunction valor-posicion (?fila ?columna ?color)
+    ;; Contar fichas en el tablero simulado actual
+   (bind ?num-blancas 0)
+   (bind ?num-negras 0)
+
+   (do-for-all-facts ((?c casilla)) TRUE
+     (if (eq ?c:color b) then
+         (bind ?num-blancas (+ ?num-blancas 1)))
+     (if (eq ?c:color n) then
+         (bind ?num-negras (+ ?num-negras 1))))
+
+   (bind ?fichas-propias (if (eq ?color n) then ?num-negras else ?num-blancas))
+   (bind ?fichas-oponente (if (eq ?color n) then ?num-blancas else ?num-negras))
+
+   ;; Diferencia de fichas
+   (bind ?diferencia (- ?fichas-propias ?fichas-oponente))
+
+   ;; Verificar si la posición es una esquina
+   (bind ?esquina (if (or (and (= ?fila 1) (= ?columna 1))
+                          (and (= ?fila 1) (= ?columna 8))
+                          (and (= ?fila 8) (= ?columna 1))
+                          (and (= ?fila 8) (= ?columna 8))) then 1 else 0))
+
+   (bind ?p (if (or (= ?fila 1)(= ?fila 8)(= ?columna 1)(= ?columna 8)) then 1 else 0))
+   (bind ?x (if (or (= (+ ?fila ?columna) 3) 
+                    (= (+ ?fila ?columna) 15)
+                    (and (= ?fila 2) (= ?columna 2))
+                    (and (= ?fila 7) (= ?columna 7))
+                    (and (= ?fila 2) (= ?columna 7))
+                    (and (= ?fila 7) (= ?columna 2))
+                    (and (= ?fila 1) (= ?columna 7))
+                    (and (= ?fila 7) (= ?columna 1))
+                    (and (= ?fila 2) (= ?columna 2))
+                    (and (= ?fila 8) (= ?columna 2))
+                    (and (= ?fila 2) (= ?columna 8))) then -1 else 0))
+
+   ;; Evaluación heurística
+   (return (+ (* 5 ?diferencia)
+              (* 100 ?esquina)
+              (* 50 ?p)
+              (* 75 ?x))))
+
+
+(deffunction clonar-tablero ()
   (bind ?estado (create$))
   (do-for-all-facts ((?c casilla)) TRUE
-    (bind ?estado (create$ ?estado (create$ ?c:fila ?c:columna ?c:color))))
+    (bind ?estado (create$ ?estado ?c:fila ?c:columna ?c:color)))
   (return ?estado))
+
 
 (deffunction restaurar-tablero (?estado)
   (bind ?longitud (length$ ?estado))
@@ -184,108 +229,222 @@
     (if (neq ?nuevo-color ?color-original) then
       (modify ?c (color ?nuevo-color)))))
 
-(deffunction evaluar-tablero (?jugador)
-  (bind ?total 0)
 
+
+;;; ===============================
+;;; FUNCIONES AUXILIARES PARA MINIMAX
+;;; ===============================
+
+
+(deffunction generar-movimientos-validos (?jugador)
   (do-for-all-facts ((?c casilla)) TRUE
-    (bind ?fila ?c:fila)
-    (bind ?columna ?c:columna)
-    (bind ?j ?c:color)
+    (if (eq ?c:color v) then
+      (bind ?f ?c:fila)
+      (bind ?c-col ?c:columna)
+      (bind ?valido FALSE)
+      (do-for-all-facts ((?d direccion)) TRUE
+        (bind ?df ?d:dir-fila)
+        (bind ?dc ?d:dir-col)
+        (bind ?ff (+ ?f ?df))
+        (bind ?cc (+ ?c-col ?dc))
+        (bind ?vecino (nth$ 1 (find-all-facts ((?a casilla)) 
+                          (and (eq ?a:fila ?ff) (eq ?a:columna ?cc)))))
+        (if (and (neq ?vecino nil)
+                 (neq (fact-slot-value ?vecino color) ?jugador)
+                 (neq (fact-slot-value ?vecino color) v)
+                 (es-valido-movimiento ?ff ?cc ?df ?dc (fact-slot-value ?vecino color))) then
+          (bind ?valido TRUE)))
+      (if ?valido then
+        (assert (movimiento-valido (fila ?f) (columna ?c-col) (jugador ?jugador)))))))
 
-    (if (eq ?j ?jugador) then
-      (bind ?total (+ ?total (valor-posicion ?fila ?columna)))
-    )
-    (if (and (neq ?j ?jugador) (neq ?j v)) then
-      (bind ?total (- ?total (valor-posicion ?fila ?columna)))
-    )
+
+
+
+(deffunction obtener-casilla (?fila ?col)
+  (nth$ 1 (find-all-facts ((?c casilla))
+    (and (eq ?c:fila ?fila) (eq ?c:columna ?col)))))
+
+(deffunction aplicar-movimiento (?fila ?col ?jugador)
+  (bind ?casilla (obtener-casilla ?fila ?col))
+  (if (neq ?casilla nil) then
+    (bind ?volteadas (cambiar-fichas-direcciones ?fila ?col ?jugador))
+    (if (> ?volteadas 0) then
+      (modify ?casilla (color ?jugador)))))
+
+
+(deffunction profundizar (?fila ?col ?jugador ?tipo ?prof-actual ?padre-f ?padre-c)
+  (assert (nodo (fila ?fila) (columna ?col) 
+                (padre-fila ?padre-f) (padre-columna ?padre-c)(profundidad (+ ?prof-actual 1))(valor (if (eq ?tipo max) then -9999 else 9999))))
+  (assert (minimax (profundidad (+ ?prof-actual 1))
+                   (jugador (if (eq ?jugador b) then n else b))
+                   (tipo (if (eq ?tipo max) then min else max))
+                   (padre-fila ?fila) (padre-columna ?col))))
+
+;;; =============================================
+;;; Reglas para el algoritmo Minimax
+;;; =============================================
+
+(defrule iniciar-minimax-ia
+  (declare (salience 850))
+  (game-state (jugador-actual ?ia-color))
+  (IA (color ?ia-color) (profundidad ?prof))
+  =>
+  (do-for-all-facts ((?n nodo)) TRUE (retract ?n))
+  (do-for-all-facts ((?m minimax)) TRUE (retract ?m))
+  (printout t "IA (" ?ia-color ") piensa con profundidad " ?prof crlf)
+  (assert (minimax (profundidad 0)(jugador ?ia-color)(tipo max)(padre-fila -1)(padre-columna -1))))
+
+(defrule generar-movimientos
+  (declare (salience 750))
+  (minimax (profundidad ?p) (jugador ?jugador) (tipo ?tipo) (padre-fila ?pf) (padre-columna ?pc))
+  (IA (color ?ia-color) (profundidad ?prof-max))
+  (test (< ?p ?prof-max)) 
+  =>
+  ;; Generar movimientos válidos
+  (generar-movimientos-validos ?jugador)
+
+  (bind ?movs (find-all-facts ((?m movimiento-valido)) (eq ?m:jugador ?jugador)))
+
+  (if (neq ?movs nil) then
+    (foreach ?m ?movs
+      (bind ?fila (fact-slot-value ?m fila))
+      (bind ?col (fact-slot-value ?m columna))
+      (bind ?estado (clonar-tablero))
+      (aplicar-movimiento ?fila ?col ?jugador)
+      
+      ;; Verificación de profundidad máxima, evaluamos el nodo
+      (if (= ?p (- ?prof-max 1)) then
+        (bind ?nuevo-valor (valor-posicion ?fila ?col ?jugador))
+        (assert (nodo (fila ?fila) (columna ?col) (valor ?nuevo-valor) (padre-fila ?pf) (padre-columna ?pc) (profundidad (+ ?p 1))))
+        (printout t "[TERMINAL] Nodo (" ?fila "," ?col ") evaluado con valor " ?nuevo-valor crlf)
+      else
+        (profundizar ?fila ?col ?jugador ?tipo ?p ?pf ?pc))
+
+      (restaurar-tablero ?estado))
+    else
+      ;; No hay movimientos válidos, pasar turno
+      (assert (nodo (fila ?pf) (columna ?pc) (padre-fila -1) (padre-columna -1) (profundidad (+ ?p 1))))
+      (assert (minimax (profundidad (+ ?p 1)) (jugador (if (eq ?jugador b) then n else b)) (tipo (if (eq ?tipo max) then min else max)) (padre-fila ?pf) (padre-columna ?pc))))
+      (do-for-all-facts ((?m movimiento-valido)) TRUE (retract ?m))
   )
-  (return ?total)
-)
 
-(deffunction alpha-beta (?jugador ?profundidad ?alpha ?beta)
-  (if (<= ?profundidad 0) then
-    (return (evaluar-tablero ?jugador))
-  )
 
-  (bind ?mejor -10000)
 
-  (bind ?hay-movimientos FALSE)
-  
-  (do-for-all-facts ((?m movimiento-valido)) TRUE
-    (bind ?hay-movimientos TRUE)
-    (bind ?fila ?m:fila)
-    (bind ?columna ?m:columna)
 
-    ; Guardamos el tablero actual
-    (bind ?estado (copiar-tablero))
 
-    ; Aplicamos el movimiento
-    (assert (turno-actual (fila ?fila) (columna ?columna) (jugador ?jugador)))
+;;; ======================================
+;;; FUNCIONES AUXILIARES DE PROPAGACIÓN
+;;; ======================================
 
-    ; Evaluamos el hijo
-    (bind ?valor (- 0 (alpha-beta (oponente ?jugador) (- ?profundidad 1) (- 0 ?beta) (- 0 ?alpha))))
+
+(defrule propagar-valor-a-padre-max
+  (declare (salience 650))
+  ?hijo <- (nodo (fila ?f) (columna ?c) (valor ?vh)(padre-fila ?pf)(padre-columna ?pc) (profundidad ?dp)) 
+  (minimax (padre-fila ?pf) (padre-columna ?pc) (tipo max))
+  ?padre <- (nodo (fila ?pf) (columna ?pc) (valor ?vp) (padre-fila ?af)(padre-columna ?ac)(profundidad ?pp)) 
+  (test (> ?dp ?pp))  ;; Asegurarse de que el nodo hijo tenga una profundidad mayor que el padre
+  (test (< ?vp ?vh))  ;; Solo actualizar el valor si el valor del hijo es mayor
+  =>
+  (modify ?padre (valor ?vh))
+  (printout t "[PROPAGACION-MAX] Nodo (" ?pf "," ?pc ") actualizado a valor " ?vh crlf))
+
+(defrule propagar-valor-a-padre-min
+  (declare (salience 650))
+  ?hijo <- (nodo (fila ?f) (columna ?c) (valor ?vh)(padre-fila ?pf)(padre-columna ?pc)(profundidad ?dp)) 
+  (minimax (padre-fila ?pf) (padre-columna ?pc) (tipo min))
+  ?padre <- (nodo (fila ?pf) (columna ?pc) (valor ?vp) (padre-fila ?af)(padre-columna ?ac)(profundidad ?pp)) 
+  (test (> ?dp ?pp))  ;; Asegurarse de que el nodo hijo tenga una profundidad mayor que el padre
+  (test (> ?vp ?vh))  ;; Solo actualizar el valor si el valor del hijo es menor
+  =>
+  (modify ?padre (valor ?vh))
+  (printout t "[PROPAGACION-MIN] Nodo (" ?pf "," ?pc ") actualizado a valor " ?vh crlf))
+
+
+
+
+
+(defrule seleccionar-mejor-movimiento
+   (declare (salience 100))
+   (game-state (jugador-actual ?ia-color))
+   (IA (color ?ia-color))
+   =>
+   (bind ?mejor-fila -1)
+   (bind ?mejor-col -1)
+   (bind ?mejor-valor -99999)
+
+   ;; Genera los movimientos válidos actuales
+   (generar-movimientos-validos ?ia-color)
+
+   ;; Recolectar nodos generados por el algoritmo (nodo), solo aquellos con padres -1, -1
+   (bind ?nodos (find-all-facts ((?n nodo)) (and (eq ?n:padre-fila -1) (eq ?n:padre-columna -1))))
+
+   ;; Recolectar movimientos válidos reales
+   (bind ?validos (find-all-facts ((?m movimiento-valido)) (eq (fact-slot-value ?m jugador) ?ia-color)))
+
+   ;; Evaluar nodos con respecto a movimientos válidos
+   (foreach ?n ?nodos
+      (bind ?nf (fact-slot-value ?n fila))
+      (bind ?nc (fact-slot-value ?n columna))
+      (bind ?nv (fact-slot-value ?n valor))
+
+      (foreach ?m ?validos
+         (if (and 
+                (= (fact-slot-value ?m fila) ?nf)
+                (= (fact-slot-value ?m columna) ?nc))
+             then
+             (if (> ?nv ?mejor-valor)
+                then
+                   (bind ?mejor-valor ?nv)
+                   (bind ?mejor-fila ?nf)
+                   (bind ?mejor-col ?nc)))))
+
+   ;; Ejecutar el movimiento seleccionado o pasar turno
+   (if (and (> ?mejor-fila -1) (> ?mejor-col -1))
+      then
+         (printout t "IA selecciona (" ?mejor-fila "," ?mejor-col ") con valor " ?mejor-valor crlf)
+         (assert (turno-actual (fila ?mejor-fila) (columna ?mejor-col) (jugador ?ia-color)))
+      else
+         (printout t "IA no encontró movimientos válidos. Pasando turno." crlf))
+         )
+
+
+
+
+
+
+;FUNCION PARA VER EL TABLERO
+
+ (deffunction mostrarTablero ()
+  (printout t " ")
+  (loop-for-count (?a 1 8)
+   (printout t "  " ?a " "))
+   (printout t crlf)
+   (printout t " ")
+   (loop-for-count (?b 1 8)
+   (printout t " ___"))
+   (printout t crlf)
+  (loop-for-count (?f 1 8)
+    (printout t ?f)
+    (loop-for-count (?c 1 8)
+    (printout t "|")
+ 
+      (bind ?casillas (find-all-facts ((?cas casilla)) (and (eq ?cas:fila ?f) (eq ?cas:columna ?c))))
+      (bind ?casilla (nth$ 1 ?casillas))
+      (bind ?color (fact-slot-value ?casilla color))
+      (printout t (if (eq ?color n) then "_N_" 
+         	   else (if (eq ?color b) then "_B_" 
+         	   else "___"))     
     
-    (do-for-all-facts  ((?mv turno-actual)) TRUE (retract ?mv))
-    ; Restauramos tablero original
-    (restaurar-tablero ?estado)
-
-    (if (> ?valor ?mejor) then
-      (bind ?mejor ?valor)
-    )
-
-    (if (> ?mejor ?alpha) then
-      (bind ?alpha ?mejor)
-    )
-
-    (if (>= ?alpha ?beta) then
-      (return ?alpha)
-    )
   )
-  
-  ; Si no hay movimientos válidos, devuelve la evaluación del estado actual
-  (if (eq ?hay-movimientos FALSE) then
-    (return (evaluar-tablero ?jugador))
-  )
-
-  (return ?mejor)
+)
+(printout t "|" crlf)
+)
 )
 
-(deffunction mejor-movimiento (?jugador ?profundidad)
-  (bind ?mejor nil)
-  (bind ?mejor-valor -10000)
-  (bind ?hay-movimientos FALSE)
 
-  (do-for-all-facts ((?m movimiento-valido)) TRUE
-    (bind ?hay-movimientos TRUE)
-    (bind ?fila ?m:fila)
-    (bind ?columna ?m:columna)
+;FUNCION cambiar-fichas-direcciones
 
-    ; Guardamos el tablero actual
-    (bind ?estado (copiar-tablero))
 
-    ; Aplicamos movimiento
-    (assert (turno-actual (fila ?fila) (columna ?columna) (jugador ?jugador)))
-
-    ; Evalúa hijo
-    (bind ?valor (- 0 (alpha-beta (oponente ?jugador) (- ?profundidad 1) -10000 10000)))
-
-    (do-for-all-facts  ((?mv turno-actual)) TRUE (retract ?mv))
-    ; Restauramos tablero original
-    (restaurar-tablero ?estado)
-
-    (if (> ?valor ?mejor-valor) then
-      (bind ?mejor (create$ ?fila ?columna))
-      (bind ?mejor-valor ?valor)
-    )
-  )
-  
-  ; Si no hay movimientos válidos, devuelve nil
-  (if (eq ?hay-movimientos FALSE) then
-    (return nil)
-  )
-
-  (return ?mejor)
-)
 
 
 
@@ -370,9 +529,9 @@
 
 
 (defrule movimientos-validos-b
-  (declare (salience 90))
+  (declare (salience 600))
   (game-state (jugador-actual b))
-
+  
   (casilla (fila ?f) (columna ?c) (color v))
 
   (not (movimiento-valido (fila ?f)(columna ?c)(jugador b)))
@@ -387,9 +546,9 @@
 
 
   (defrule movimientos-validos-n
-  (declare (salience 90))
+  (declare (salience 600))
   (game-state (jugador-actual n))
-
+  
   (casilla (fila ?f) (columna ?c) (color v))
 
   (not (movimiento-valido (fila ?f)(columna ?c)(jugador n)))
@@ -407,7 +566,7 @@
 ;REGLAS PARA EL FIN DE JUEGO
 
 (defrule si-no-hay-movimientos-validos
-    (declare (salience 60))
+    (declare (salience 500))
     (not (movimiento-valido (fila ?)(columna ?)(jugador ?)))
     (not (turno-saltado))
     ?estado<-(game-state (jugador-actual ?col))
@@ -421,7 +580,7 @@
   )
 
   (defrule si-no-hay-mov-val-2
-    (declare (salience 59))
+    (declare (salience 499))
     ?t<-(turno-saltado)
     (not (movimiento-valido))
     ?estado<-(game-state (num-negras ?neg)(num-blancas ?bla)(game-over no))
@@ -429,18 +588,18 @@
     (retract ?t)
     (modify ?estado (game-over si))
     (if (= ?neg ?bla) then
-      (printout t "El juego se ha acabado, EMPATE." crlf)
+      (printout t "El juego se ha acabado, EMPATE.")
     else (if (> ?neg ?bla) then
-      (printout t "El juego se ha acabado, ganan las NEGRAS." crlf)
+      (printout t "El juego se ha acabado, ganan las NEGRAS.")
     else
-      (printout t "El juego se ha acabado, ganan las BLANCAS." crlf)
+      (printout t "El juego se ha acabado, ganan las BLANCAS.")
     )
     (halt)
     )
   )
 
   (defrule hemos-saltado-turno
-    (declare (salience 59))
+    (declare (salience 450))
     (movimiento-valido)
     ?t<-(turno-saltado)
     =>
@@ -471,14 +630,15 @@
 ;-Quitamos el movimiento hecho(el turno actual)
 
 (defrule introducir-ficha
-  (declare (salience 80))
+  (declare (salience 400))
   ?estado <- (game-state(jugador-actual ?jugador)(num-negras ?negras)(num-blancas ?blancas)(game-over no))
   ?turno <-(turno-actual(fila ?f)(columna ?c)(jugador ?jugador))
   ?valido <- (movimiento-valido(fila ?f)(columna ?c)(jugador ?jugador))
   ?casilla <- (casilla(fila ?f)(columna ?c)(color v))
   =>
   (modify ?casilla (color ?jugador))
-  
+  (do-for-all-facts  ((?mv movimiento-valido)) TRUE (retract ?mv))
+
   (bind ?volteadas (cambiar-fichas-direcciones ?f ?c ?jugador))
   (if (not (integerp ?volteadas)) then
     (bind ?volteadas 0)  ; Forzar a 0 si no es un número
@@ -487,32 +647,19 @@
     (modify ?estado (jugador-actual (if (eq ?jugador n) then b else n))(num-negras (+ ?negras ?volteadas 1))(num-blancas (- ?blancas ?volteadas)))
   else
     (modify ?estado (jugador-actual (if (eq ?jugador n) then b else n))(num-blancas (+ ?blancas ?volteadas 1))(num-negras (- ?negras ?volteadas))))
-  (do-for-all-facts  ((?mv movimiento-valido)) TRUE (retract ?mv))
   (retract ?turno)
-  (mostrarTablero))
+   (mostrarTablero))
 
 
 
 ;INTERFAZ DE USUARIO(SOLICITUD DE MOVIMIENTOS)
 
-(defrule Mov-IA
-(declare (salience 50))
- ?gs <- (game-state (jugador-actual ?jugador))
- (not (turno-actual))
- ?ia <- (IA (color ?jugador)(profundidad ?p))
- =>
- ;Una vez sabemos que es el turno de la IA y que profundidad tiene, hay que llamarla.
- (bind ?mejor (mejor-movimiento ?jugador ?p))
- 
- ; Comprobamos si hay movimientos disponibles
-   (bind ?f (nth$ 1 ?mejor))
-   (bind ?c (nth$ 2 ?mejor))
-   (assert (turno-actual (fila ?f) (columna ?c) (jugador ?jugador)))
- 
- )
+
+
+
 
 (defrule solicitar-movimiento
-  (declare (salience 50))
+  (declare (salience 300))
   ?estado <- (game-state (jugador-actual ?jugador) (game-over no))
   (not (turno-actual))
   (not (IA (color ?jugador)))
@@ -527,7 +674,7 @@
 
 
 (defrule movimiento-invalido
-  (declare (salience 45))
+  (declare (salience 200))
   ?turno <- (turno-actual (fila ?f) (columna ?c) (jugador ?jugador))
   (not (movimiento-valido (fila ?f) (columna ?c) (jugador ?jugador)))
   (not (IA (color ?jugador)))
